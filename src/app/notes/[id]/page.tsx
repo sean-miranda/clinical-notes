@@ -7,11 +7,13 @@ import { useRouter } from 'next/navigation';
 import { useNotesContext } from '@/contexts/NotesContext';
 import { useEffect } from 'react';
 import Navigation from '@/components/Navigation';
+import { use } from 'react';
 
-export default function NoteDetails({ params }: { params: { id: string } }) {
+export default function NoteDetails({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter();
   const { getNote, markAsRead } = useNotesContext();
-  const note = getNote(params.id);
+  const resolvedParams = use(params);
+  const note = getNote(resolvedParams.id);
   
   useEffect(() => {
     if (note && !note.isRead) {

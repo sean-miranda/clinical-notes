@@ -1,64 +1,48 @@
 'use client';
 
-import OpenAI from 'openai';
-
-const openai = new OpenAI({
-  apiKey: process.env.NEXT_PUBLIC_OPENAI_API_KEY,
-  dangerouslyAllowBrowser: true
-});
-
 export async function generateMedicalSummary(transcription: string) {
   try {
     if (!transcription.trim()) {
       throw new Error('Empty transcription');
     }
 
-    const response = await openai.chat.completions.create({
-      model: "gpt-3.5-turbo",
-      messages: [
-        {
-          role: "system",
-          content: `You are a medical transcription assistant. Analyze the following consultation transcript and generate:
-          1. A concise medical summary
-          2. A structured patient history
-          
-          Format the response as a JSON object with two fields:
-          - summary: A brief summary of the consultation
-          - patientHistory: An array of key medical points from the patient's history
-          
-          Focus on medical conditions, symptoms, medications, and relevant medical history.`
-        },
-        {
-          role: "user",
-          content: transcription
-        }
-      ],
-      temperature: 0.7,
-      max_tokens: 500
-    });
-
-    const content = response.choices[0]?.message?.content;
-    if (!content) {
-      throw new Error('No response from OpenAI');
-    }
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000); // 30 second timeout
 
     try {
-      const result = JSON.parse(content);
+      const response = await fetch('/api/summary', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ transcription }),
+        signal: controller.signal
+      });
+
+      clearTimeout(timeoutId);
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || 'Failed to generate summary');
+      }
+
+      const data = await response.json();
       return {
-        summary: result.summary || 'Unable to generate summary',
-        patientHistory: Array.isArray(result.patientHistory) ? result.patientHistory : []
+        summary: data.summary || 'Unable to generate summary',
+        patientHistory: Array.isArray(data.patientHistory) ? data.patientHistory : []
       };
-    } catch (parseError) {
-      console.error('Failed to parse OpenAI response:', parseError);
-      return {
-        summary: 'Unable to generate AI summary. Please review the transcription manually.',
-        patientHistory: []
-      };
+    } catch (fetchError: unknown) {
+      if (fetchError instanceof Error && fetchError.name === 'AbortError') {
+        throw new Error('Request timed out. Please try again.');
+      }
+      throw fetchError;
+    } finally {
+      clearTimeout(timeoutId);
     }
   } catch (error) {
     console.error('Error generating summary:', error);
     return {
-      summary: 'Unable to generate AI summary. Please review the transcription manually.',
+      summary: error instanceof Error ? error.message : 'Unable to generate AI summary. Please review the transcription manually.',
       patientHistory: []
     };
   }

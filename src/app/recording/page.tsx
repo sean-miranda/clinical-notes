@@ -188,6 +188,26 @@ export default function Recording() {
           Keep this screen open when discussing with your patient.
         </Typography>
 
+        {/* Live Transcription Display */}
+        <Box
+          sx={{
+            width: '100%',
+            maxWidth: 600,
+            mb: 4,
+            p: 2,
+            borderRadius: 2,
+            bgcolor: 'background.paper',
+            boxShadow: 1,
+            maxHeight: '30vh',
+            overflowY: 'auto',
+            minHeight: '100px',
+          }}
+        >
+          <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', minHeight: '1em' }}>
+            {transcription || (isRecording ? 'Listening...' : '')}
+          </Typography>
+        </Box>
+
         <Box sx={{ position: 'relative', width: 200, height: 200, mb: 4 }}>
           {/* Animated circles */}
           {[...Array(3)].map((_, i) => (
