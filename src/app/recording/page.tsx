@@ -1,22 +1,13 @@
 'use client';
 
-import { Box, Typography, IconButton, CircularProgress, Button } from '@mui/material';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import PauseIcon from '@mui/icons-material/Pause';
-import PlayArrowIcon from '@mui/icons-material/PlayArrow';
-import StopIcon from '@mui/icons-material/Stop';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useVoiceRecorderContext } from '@/contexts/VoiceRecorderContext';
 import { useNotesContext } from '@/contexts/NotesContext';
-import { useEffect, useState } from 'react';
+import { Box, Typography, IconButton, CircularProgress } from '@mui/material';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import StopIcon from '@mui/icons-material/Stop';
 import Navigation from '@/components/Navigation';
-import { generateMedicalSummary } from '@/lib/openai';
-import dynamic from 'next/dynamic';
-
-// Dynamically import Navigation to avoid hydration issues
-const DynamicNavigation = dynamic(() => import('@/components/Navigation'), {
-  ssr: false,
-});
 
 function formatTime(seconds: number): string {
   const hrs = Math.floor(seconds / 3600);
@@ -27,32 +18,69 @@ function formatTime(seconds: number): string {
 
 export default function Recording() {
   const router = useRouter();
-  const { isRecording, isPaused, recordingTime, transcription, stopRecording, pauseRecording, resumeRecording, startRecording, error } = useVoiceRecorderContext();
+  const { 
+    startRecording, 
+    stopRecording, 
+    isRecording, 
+    transcript,
+    interimTranscript,
+    error,
+    setTranscript,
+    setError
+  } = useVoiceRecorderContext();
   const { addNote } = useNotesContext();
   const [isStopping, setIsStopping] = useState(false);
   const [isStarting, setIsStarting] = useState(true);
   const [mounted, setMounted] = useState(false);
+  const [startTime, setStartTime] = useState<number | null>(null);
+  const [duration, setDuration] = useState(0);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  // Start recording when the component mounts
+  // Start recording when component mounts
   useEffect(() => {
-    if (!mounted) return;
-    
+    let isMounted = true;
+
     const start = async () => {
       try {
+        if (!isMounted) return;
         setIsStarting(true);
         await startRecording();
-        setIsStarting(false);
-      } catch (error) {
-        console.error('Failed to start recording:', error);
-        router.push('/');
+        if (isMounted) {
+          setIsStarting(false);
+          setStartTime(Date.now());
+        }
+      } catch (err) {
+        console.error('Error starting recording:', err);
+        if (isMounted) {
+          setError('Failed to start recording');
+          router.push('/');
+        }
       }
     };
     start();
-  }, [startRecording, router, mounted]);
+
+    // Cleanup when component unmounts
+    return () => {
+      isMounted = false;
+      if (isRecording) {
+        stopRecording();
+      }
+    };
+  }, [startRecording, stopRecording, isRecording, setError, router]);
+
+  // Update duration while recording
+  useEffect(() => {
+    if (!isRecording || !startTime) return;
+
+    const interval = setInterval(() => {
+      setDuration(Math.floor((Date.now() - startTime) / 1000));
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [isRecording, startTime]);
 
   // Only redirect to notes page when explicitly stopping
   useEffect(() => {
@@ -75,28 +103,23 @@ export default function Recording() {
     }
   };
 
-  const handleStop = async () => {
+  const handleStopRecording = async () => {
     try {
       setIsStopping(true);
-      const { transcription } = await stopRecording();
-      console.log('Raw transcription:', transcription);
-      
-      const { summary, patientHistory } = await generateMedicalSummary(transcription);
-      console.log('Generated summary:', summary);
-      console.log('Generated patient history:', patientHistory);
+      await stopRecording();
       
       // Create a new note
       addNote({
         patientName: 'New Patient', // Default name, in a real app this would come from a form
         date: new Date(),
-        duration: formatTime(recordingTime),
-        condition: summary.split('.')[0], // Use the first sentence of the summary as the condition
-        summary,
-        patientHistory,
+        duration: formatTime(duration),
+        condition: transcript.split('.')[0], // Use the first sentence of the transcript as the condition
+        summary: transcript,
+        patientHistory: [],
       });
-    } catch (error) {
-      console.error('Error stopping recording:', error);
-      router.push('/');
+    } catch (err) {
+      console.error('Error stopping recording:', err);
+      setError('Failed to stop recording');
     }
   };
 
@@ -127,7 +150,7 @@ export default function Recording() {
             Starting recording...
           </Typography>
         </Box>
-        <DynamicNavigation />
+        <Navigation />
       </main>
     );
   }
@@ -156,11 +179,21 @@ export default function Recording() {
           <Typography variant="body1" sx={{ mb: 4, textAlign: 'center' }}>
             {error}
           </Typography>
-          <Button variant="contained" onClick={handleBack}>
-            Go Back
-          </Button>
+          <IconButton 
+            color="primary" 
+            onClick={handleBack}
+            sx={{ 
+              width: 56, 
+              height: 56,
+              bgcolor: 'background.paper',
+              boxShadow: 1,
+              '&:hover': { bgcolor: 'background.paper' }
+            }}
+          >
+            <ArrowBackIcon />
+          </IconButton>
         </Box>
-        <DynamicNavigation />
+        <Navigation />
       </main>
     );
   }
@@ -204,7 +237,12 @@ export default function Recording() {
           }}
         >
           <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', minHeight: '1em' }}>
-            {transcription || (isRecording ? 'Listening...' : '')}
+            {transcript}
+            {interimTranscript && (
+              <Box component="span" sx={{ color: 'text.secondary', fontStyle: 'italic' }}>
+                {' '}{interimTranscript}
+              </Box>
+            )}
           </Typography>
         </Box>
 
@@ -223,9 +261,9 @@ export default function Recording() {
                 borderRadius: '50%',
                 border: '2px solid',
                 borderColor: 'primary.main',
-                animation: !isPaused ? 'ripple 2s infinite' : 'none',
+                animation: !isRecording ? 'ripple 2s infinite' : 'none',
                 animationDelay: `${i * 0.5}s`,
-                opacity: isPaused ? 0.3 : 0,
+                opacity: isRecording ? 0.3 : 0,
                 '@keyframes ripple': {
                   '0%': {
                     transform: 'translate(-50%, -50%) scale(0.5)',
@@ -260,14 +298,10 @@ export default function Recording() {
           </Box>
         </Box>
 
-        <Typography variant="h4" sx={{ fontFamily: 'monospace', mb: 4 }}>
-          {formatTime(recordingTime)}
-        </Typography>
-
         {/* Control buttons */}
         <Box sx={{ display: 'flex', gap: 3, alignItems: 'center' }}>
           <Box
-            onClick={handleStop}
+            onClick={handleStopRecording}
             sx={{
               width: 56,
               height: 56,
@@ -282,30 +316,9 @@ export default function Recording() {
           >
             <StopIcon sx={{ color: 'white', fontSize: 28 }} />
           </Box>
-          <Box
-            onClick={isPaused ? resumeRecording : pauseRecording}
-            sx={{
-              width: 72,
-              height: 72,
-              borderRadius: '50%',
-              bgcolor: 'primary.main',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-              '&:hover': { bgcolor: 'primary.dark' },
-            }}
-          >
-            {isPaused ? (
-              <PlayArrowIcon sx={{ color: 'white', fontSize: 36 }} />
-            ) : (
-              <PauseIcon sx={{ color: 'white', fontSize: 36 }} />
-            )}
-          </Box>
         </Box>
       </Box>
-
-      <DynamicNavigation />
+      <Navigation />
     </main>
   );
 } 

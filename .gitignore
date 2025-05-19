@@ -35,4 +35,5 @@ next-env.d.ts
 
 # IDE
 .vscode/
-.idea/ 
+.idea/
+venv/

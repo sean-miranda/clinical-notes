@@ -3,16 +3,17 @@
 import { createContext, useContext, ReactNode } from 'react';
 import { useVoiceRecorder } from '@/hooks/useVoiceRecorder';
 
-interface VoiceRecorderContextType {
-  isRecording: boolean;
-  isPaused: boolean;
-  recordingTime: number;
-  transcription: string;
+export interface VoiceRecorderContextType {
   startRecording: () => Promise<void>;
   stopRecording: () => Promise<{ transcription: string }>;
-  pauseRecording: () => void;
-  resumeRecording: () => void;
+  isRecording: boolean;
+  transcript: string;
+  interimTranscript: string;
   error: string | null;
+  setTranscript: (value: string | ((prev: string) => string)) => void;
+  setInterimTranscript: (value: string | ((prev: string) => string)) => void;
+  setError: (error: string | null) => void;
+  recognitionRef: React.MutableRefObject<SpeechRecognition | null>;
 }
 
 const VoiceRecorderContext = createContext<VoiceRecorderContextType | null>(null);
@@ -20,16 +21,8 @@ const VoiceRecorderContext = createContext<VoiceRecorderContextType | null>(null
 export function VoiceRecorderProvider({ children }: { children: ReactNode }) {
   const voiceRecorder = useVoiceRecorder();
 
-  const stopRecording = async () => {
-    const { transcription } = await voiceRecorder.stopRecording();
-    return { transcription };
-  };
-
   return (
-    <VoiceRecorderContext.Provider value={{
-      ...voiceRecorder,
-      stopRecording,
-    }}>
+    <VoiceRecorderContext.Provider value={voiceRecorder}>
       {children}
     </VoiceRecorderContext.Provider>
   );
